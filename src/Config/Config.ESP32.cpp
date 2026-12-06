@@ -25,11 +25,14 @@ namespace ClankerCleaner::Config
 
         constexpr const char* LogLevel = "info";
         constexpr bool RelayActiveLow = false;
-        constexpr std::chrono::seconds PumpRunTime{90};
+        // Off for the carrier PCB, whose own resistors set each sensor input's idle level. Turn it
+        // on for sensors wired straight to the GPIOs with no resistors.
+        constexpr bool SensorInternalPulls = false;
+        constexpr std::chrono::seconds PumpRunTime{60};
         constexpr std::chrono::seconds FullTankExtraPumpTime{30};
         constexpr std::chrono::seconds MopWashWetWindow{15};
         constexpr std::chrono::seconds MaxPumpRunTime{600};
-        constexpr std::chrono::seconds RinseTime{7};
+        constexpr std::chrono::seconds RinseTime{5};
         constexpr std::chrono::seconds RinsePumpRunTime{45};
         constexpr std::chrono::seconds RefillTime{5};
         constexpr std::chrono::seconds SensorDebounce{10};
@@ -68,6 +71,7 @@ namespace ClankerCleaner::Config
         settings.Gpio.CleanTankFillRelayPin = CleanTankFillRelayPin;
         settings.Gpio.CleanerDosingRelayPin = CleanerDosingRelayPin;
         settings.Gpio.RelayActiveLow = RelayActiveLow;
+        settings.Gpio.SensorInternalPulls = SensorInternalPulls;
         settings.DirtyTank.PumpRunTime = PumpRunTime;
         settings.DirtyTank.FullTankExtraPumpTime = FullTankExtraPumpTime;
         settings.DirtyTank.MopWashWetWindow = MopWashWetWindow;

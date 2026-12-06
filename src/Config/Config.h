@@ -42,6 +42,10 @@ namespace ClankerCleaner::Config
         std::uint32_t CleanerDosingRelayPin = GPIO::Constants::CLEANER_DOSING_RELAY_PIN;
         // True for a relay board with its trigger jumper on L.
         bool RelayActiveLow = false;
+        // Turn on the chip's own pull resistor on each sensor input: pull-up for Npn, pull-down
+        // for Pnp. Leave it off when the board's resistors already set the idle level, as on the
+        // carrier PCB, where the chip's ~45k pull-up holds an Npn input too high to read as wet.
+        bool SensorInternalPulls = true;
     };
 
     struct DirtyTankSettings

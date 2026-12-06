@@ -25,6 +25,9 @@ clean_tank_fill_relay_pin = 5     # header pin 29, relay IN3
 cleaner_dosing_relay_pin = 6      # header pin 31, relay IN4
 # true if the relay board's trigger jumper is on L
 relay_active_low = false
+# Turn on the Pi's own pull resistor on each sensor input (pull-up for npn, pull-down
+# for pnp). Set false if your board's resistors already set the idle level.
+sensor_internal_pulls = true
 
 [dirty_tank]
 # How long the pump runs each time the tank is emptied, 1 to 3600.

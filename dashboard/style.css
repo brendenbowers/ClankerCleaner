@@ -68,7 +68,20 @@ h2 {
 
 .pills {
     display: flex;
+    flex-wrap: wrap;
+    align-items: center;
     gap: 8px;
+}
+
+.board-select {
+    border: none;
+    font-family: inherit;
+    color: var(--text);
+    cursor: pointer;
+}
+
+.board-select[hidden] {
+    display: none;
 }
 
 .pill {

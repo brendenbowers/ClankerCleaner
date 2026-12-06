@@ -155,13 +155,13 @@ namespace ClankerCleaner::Flows::Commands::States
 
     bool FlushTank::End(CommandFlow & flow)
     {
-        disabled = disabled || Cleanup(flow);
+        disabled = !Cleanup(flow) || disabled;
         return true;
     }
 
     void FlushTank::Abort(CommandFlow & flow)
     {
-        disabled = disabled || Cleanup(flow);
+        disabled = !Cleanup(flow) || disabled;
     }
 
     bool FlushTank::Cleanup(CommandFlow & flow)

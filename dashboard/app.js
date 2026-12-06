@@ -6,6 +6,11 @@ const TopicPrefix = "clanker-cleaner";
 const SettingsKey = "clanker-dashboard.settings";
 const ActivityKey = "clanker-dashboard.activity";
 const DockPictureKey = "clanker-dashboard.dock-picture";
+const BoardKey = "clanker-dashboard.board";
+// The main board publishes straight under TopicPrefix. Any other board publishes under
+// TopicPrefix/<board id>, the last half of its MAC address, e.g. "a7c2c4".
+const MainBoard = "";
+const BoardIdPattern = /^[0-9a-f]{6}$/;
 const MaxActivity = 100;
 const ConfirmSeconds = 10;
 // Longest side of a chosen dock picture, small enough to fit in localStorage.
@@ -51,14 +56,27 @@ const stateNames = {
 // The command flow's flush runs the dirty tank's pump and rinse while that flow is set aside.
 const FlushState = "COMMAND_FLUSH_TANK";
 
-// Latest values, plus when we saw each change (retained values arrive with no time).
-const state = {
-    sensors: {},
-    outputs: {},
-    flows: {},
-    dock: null,
-    board: null,
-};
+// Latest values for each board, plus when we saw each change (retained values arrive with
+// no time). Every board's are kept, so switching boards shows its values straight away.
+const boards = new Map();
+let selectedBoard = loadJson(BoardKey, MainBoard);
+if (typeof selectedBoard !== "string" || (selectedBoard !== MainBoard && !BoardIdPattern.test(selectedBoard))) {
+    selectedBoard = MainBoard;
+}
+boardState(MainBoard);
+// The board being shown.
+let state = boardState(selectedBoard);
+
+function boardState(id) {
+    if (!boards.has(id)) {
+        boards.set(id, { sensors: {}, outputs: {}, flows: {}, dock: null, board: null });
+    }
+    return boards.get(id);
+}
+
+function boardPrefix(id) {
+    return id === MainBoard ? TopicPrefix : `${TopicPrefix}/${id}`;
+}
 
 let client = null;
 // tor.js, once an onion broker has needed it.
@@ -340,9 +358,41 @@ function renderBoard() {
     }
 }
 
+// Lists each board that has reported a status, and stays hidden until there's a second one.
+function renderBoardPicker() {
+    const select = $("board-select");
+    const ids = [...boards.keys()]
+        .filter((id) => id === MainBoard || id === selectedBoard || boards.get(id).board !== null)
+        .sort((a, b) => (a === MainBoard ? -1 : b === MainBoard ? 1 : a.localeCompare(b)));
+    select.replaceChildren(...ids.map((id) => {
+        const option = document.createElement("option");
+        const status = boards.get(id).board;
+        option.value = id;
+        option.textContent = (id === MainBoard ? "Main board" : `Board ${id}`) + (status && status !== "online" ? ` (${status})` : "");
+        option.selected = id === selectedBoard;
+        return option;
+    }));
+    select.hidden = ids.length < 2;
+}
+
+function selectBoard(id) {
+    selectedBoard = id;
+    saveJson(BoardKey, id);
+    state = boardState(id);
+    cancelCommand();
+    renderAll();
+    renderActivity();
+    renderBoardPicker();
+}
+
+function isShownBoard(entry) {
+    return (entry.board || MainBoard) === selectedBoard;
+}
+
 function renderActivity() {
     const list = $("activity");
-    list.replaceChildren(...activity.map((entry) => {
+    const shown = activity.filter(isShownBoard);
+    list.replaceChildren(...shown.map((entry) => {
         const item = document.createElement("li");
         const time = document.createElement("time");
         const at = new Date(entry.at);
@@ -362,7 +412,7 @@ function renderActivity() {
         }
         return item;
     }));
-    $("activity-empty").hidden = activity.length > 0;
+    $("activity-empty").hidden = shown.length > 0;
 }
 
 function renderAll() {
@@ -379,9 +429,15 @@ function renderAll() {
     renderBoard();
 }
 
+// Each board keeps its own last MaxActivity entries, so a busy board can't push out another's.
 function addActivity(entry) {
     activity.unshift(entry);
-    activity = activity.slice(0, MaxActivity);
+    const counts = new Map();
+    activity = activity.filter((item) => {
+        const board = item.board || MainBoard;
+        counts.set(board, (counts.get(board) || 0) + 1);
+        return counts.get(board) <= MaxActivity;
+    });
     saveJson(ActivityKey, activity);
     renderActivity();
 }
@@ -390,7 +446,13 @@ function addActivity(entry) {
 
 function handleMessage(topic, payloadBytes, packet) {
     const text = new TextDecoder().decode(payloadBytes);
-    const parts = topic.split("/").slice(1);
+    let parts = topic.split("/").slice(1);
+    let board = MainBoard;
+    if (BoardIdPattern.test(parts[0] || "")) {
+        board = parts[0];
+        parts = parts.slice(1);
+    }
+    const values = boardState(board);
     // Retained values were set some time ago; only live ones get a "since".
     const at = packet.retain ? null : Date.now();
     let payload = null;
@@ -401,35 +463,38 @@ function handleMessage(topic, payloadBytes, packet) {
     }
 
     if (parts[0] === "status") {
-        state.board = text;
+        values.board = text;
+        renderBoardPicker();
     } else if (parts[0] === "sensors" && parts.length === 2) {
-        state.sensors[parts[1]] = { ...payload, at };
+        values.sensors[parts[1]] = { ...payload, at };
     } else if (parts[0] === "outputs" && parts.length === 2) {
-        state.outputs[parts[1]] = { ...payload, at };
+        values.outputs[parts[1]] = { ...payload, at };
     } else if (parts[0] === "outputs" && parts[2] === "runs" && !packet.retain) {
-        addActivity({ at: Date.now(), text: `${outputNames[parts[1]] || parts[1]} ran`, seconds: payload.seconds });
+        addActivity({ at: Date.now(), board, text: `${outputNames[parts[1]] || parts[1]} ran`, seconds: payload.seconds });
     } else if (parts[0] === "flows" && parts[2] === "state") {
-        state.flows[parts[1]] = { ...payload, at };
+        values.flows[parts[1]] = { ...payload, at };
     } else if (parts[0] === "flows" && parts[2] === "runs" && !packet.retain) {
         // Waiting steps are long and uneventful; leave them out.
         if (!isWaiting(payload.state) || payload.result === "aborted") {
             const flow = flowNames[parts[1]] || parts[1];
             const step = stateNames[payload.state] || payload.state;
             const result = payload.result === "aborted" ? " (stopped)" : "";
-            addActivity({ at: Date.now(), text: `${flow}: ${step}${result}`, seconds: payload.seconds, error: payload.error });
+            addActivity({ at: Date.now(), board, text: `${flow}: ${step}${result}`, seconds: payload.seconds, error: payload.error });
         }
     } else if (parts[0] === "dock") {
-        state.dock = payload;
+        values.dock = payload;
     } else if (parts[0] === "command_result" && !packet.retain) {
         const name = commandNames[payload.command] || payload.command;
-        addActivity({ at: Date.now(), text: `${name}: ${payload.result}`, error: payload.reason });
+        addActivity({ at: Date.now(), board, text: `${name}: ${payload.result}`, error: payload.reason });
     }
-    renderAll();
+    if (board === selectedBoard) {
+        renderAll();
+    }
 }
 
 function sendCommand(command) {
     // Never retained: the board would ignore it, and the broker refuses it from this login.
-    client.publish(`${TopicPrefix}/commands/${command}`, "1", { qos: 1, retain: false });
+    client.publish(`${boardPrefix(selectedBoard)}/commands/${command}`, "1", { qos: 1, retain: false });
 }
 
 // Asks in the Controls card, below the buttons, so a double tap can't land on Yes. A
@@ -438,7 +503,8 @@ function askCommand(command) {
     cancelCommand();
     pendingCommand = command;
     pendingTimer = setTimeout(cancelCommand, ConfirmSeconds * 1000);
-    $("command-confirm-text").textContent = `${commandNames[command]} now?`;
+    const where = selectedBoard === MainBoard ? "" : ` on board ${selectedBoard}`;
+    $("command-confirm-text").textContent = `${commandNames[command]}${where} now?`;
     $("command-confirm").hidden = false;
 }
 
@@ -591,6 +657,7 @@ async function connect(settings) {
     $("read-only").hidden = true;
     renderAll();
     renderActivity();
+    renderBoardPicker();
 
     // The page where the broker's certificate can be accepted: browsers don't offer that
     // for a WebSocket, only for a page. The listener answers https on its MQTT path.
@@ -703,8 +770,10 @@ function start() {
         showDockPicture(null);
     });
     showDockPicture(loadJson(DockPictureKey, null));
+    $("board-select").addEventListener("change", (event) => selectBoard(event.target.value));
     $("clear-activity").addEventListener("click", () => {
-        activity = [];
+        // Only the board being shown.
+        activity = activity.filter((entry) => !isShownBoard(entry));
         saveJson(ActivityKey, activity);
         renderActivity();
     });

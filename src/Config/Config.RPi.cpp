@@ -239,6 +239,7 @@ namespace ClankerCleaner::Config
         READ_SETTING(Gpio.CleanTankFillRelayPin, 0, MaxPinLine);
         READ_SETTING(Gpio.CleanerDosingRelayPin, 0, MaxPinLine);
         READ_SETTING(Gpio.RelayActiveLow);
+        READ_SETTING(Gpio.SensorInternalPulls);
 
         const std::array<std::pair<const char*, std::uint32_t>, 7> assignedPins{{
             {"gpio.dirty_tank_sensor_pin", settings.Gpio.DirtyTankSensorPin},

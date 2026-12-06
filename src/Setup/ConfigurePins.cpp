@@ -9,15 +9,15 @@ namespace ClankerCleaner::Setup
     namespace
     {
         // Either way Triggered means wet: an NPN sensor pulls the line LOW, a PNP one drives it HIGH.
-        void MonitorSensor(GPIO::PinInterface& pins, std::uint32_t pin, Config::SensorOutput output)
+        void MonitorSensor(GPIO::PinInterface& pins, std::uint32_t pin, Config::SensorOutput output, bool internalPull)
         {
             if(output == Config::SensorOutput::Pnp)
             {
-                pins.MonitorPin(GPIO::InputPin(pin, GPIO::Edge::Rising, GPIO::Bias::PullDown));
+                pins.MonitorPin(GPIO::InputPin(pin, GPIO::Edge::Rising, internalPull ? GPIO::Bias::PullDown : GPIO::Bias::None));
             }
             else
             {
-                pins.MonitorPin(GPIO::InputPin(pin, GPIO::Edge::Falling, GPIO::Bias::PullUp));
+                pins.MonitorPin(GPIO::InputPin(pin, GPIO::Edge::Falling, internalPull ? GPIO::Bias::PullUp : GPIO::Bias::None));
             }
         }
     }
@@ -26,9 +26,10 @@ namespace ClankerCleaner::Setup
     {
         auto gpioLog = Logging::Get("GPIO");
 
-        MonitorSensor(pins, settings.Gpio.DirtyTankSensorPin, settings.Gpio.DirtyTankSensorOutput);
-        MonitorSensor(pins, settings.Gpio.CleanTankHighSensorPin, settings.Gpio.CleanTankHighSensorOutput);
-        MonitorSensor(pins, settings.Gpio.CleanTankLowSensorPin, settings.Gpio.CleanTankLowSensorOutput);
+        const bool internalPulls = settings.Gpio.SensorInternalPulls;
+        MonitorSensor(pins, settings.Gpio.DirtyTankSensorPin, settings.Gpio.DirtyTankSensorOutput, internalPulls);
+        MonitorSensor(pins, settings.Gpio.CleanTankHighSensorPin, settings.Gpio.CleanTankHighSensorOutput, internalPulls);
+        MonitorSensor(pins, settings.Gpio.CleanTankLowSensorPin, settings.Gpio.CleanTankLowSensorOutput, internalPulls);
         pins.AddOutputPin(settings.Gpio.PumpRelayPin, settings.Gpio.RelayActiveLow);
         pins.AddOutputPin(settings.Gpio.DirtyTankRinseRelayPin, settings.Gpio.RelayActiveLow);
         pins.AddOutputPin(settings.Gpio.CleanTankFillRelayPin, settings.Gpio.RelayActiveLow);
